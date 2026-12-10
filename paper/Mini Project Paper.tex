@@ -1,0 +1,354 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usetikzlibrary{shapes, arrows, positioning, fit, calc}
+\usepackage{subcaption}
+\usepackage{adjustbox}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+% Set margins
+\geometry{
+ a4paper,
+ total={170mm,257mm},
+ left=20mm,
+ top=20mm,
+}
+
+\title{Machine Learning Models for Tuberculosis Detection and Activity Classification in Chest X-Ray}
+\author{King James B. Villasin (2025-21354) \\ AI 201 Mini Project}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+
+Current deep learning CAD systems are popular and perform comparably to human readers in detecting TB presence in chest X-rays. However, they face significant barriers in high-burden settings, including prohibitive computational costs and a ``specificity trap'' where models struggle to distinguish active disease from healed, obsolete lessions. Consequently, there is a compelling motivation to explore machine learning (ML) models.
+
+This project pursued three primary objectives: to create an ML model for detecting general TB presence using histogram analysis and L2-normalization; to test if this feature extraction technique could effectively differentiate active from obsolete TB; and to evaluate if an alternative model using lung symmetry measures, histogram of oriented gradients, and principal component analysis could distinguish between these disease states. The project utilized the TBX11K dataset which contains 8,600 chest X-ray images having four labels: healthy, sick but non-TB, active TB, and obsolete/healed TB. The dataset was used to train  and evaluate support vector machine (SVM), random forest (RF), and multilayer perceptron (MLP) models.
+
+Results indicated a sharp contrast. In Layer 1 (TB vs. non-TB), RF model using intensity histograms proved highly effective, achieving an ROC AUC of 0.9808 and specificity of 95.80\% at 90\% sensitivity, comfortably surpassing the WHO TPP requirements of 90\% sensitivity and 70\% specificity. However, in Layer 2 (active TB vs. obsolete TB), models relying on intensity histograms collapsed, with MLP yielding a low specificity of 12.99\%. The alternative model provided a modest improvement, with the MLP achieving the highest specificity of 25.24\% at 90\% sensitivity. Despite this, it still failed to meet the WHO's benchmark. 
+
+\end{abstract}
+
+\section{Introduction}
+
+\subsection{The Global Burden of Tuberculosis}
+Tuberculosis (TB) remains a catastrophic global health challenge. Despite being a preventable and curable disease, it persists as the second leading infectious killer worldwide, surpassed recently only by COVID-19. In 2019 alone, an estimated 10 million people fell ill with TB globally \cite{WHO2020}. However, a critical diagnostic gap exists: of those 10 million, only 7.1 million were officially diagnosed and notified to health systems \cite{WHO2020}. This disparity means that approximately 2.9 million people with active infection were missed by health surveillance, continuing to transmit the bacterium \textit{Mycobacterium tuberculosis} within their communities.
+
+The cornerstone of breaking this transmission cycle is early detection. While bacteriological confirmation via sputum culture or molecular tests (such as GeneXpert) serves as the gold standard, these methods are often too expensive or logistically complex for mass population screening. Consequently, Chest Radiography (CXR) remains the primary triage tool for identifying "presumptive" TB cases. However, in high-burden Low- and Middle-Income Countries (LMICs), the utility of chest X-rays is severely bottlenecked by a chronic shortage of qualified readers such as radiologists \cite{Pande2015}.
+
+\subsection{The Shift Toward Computer-Aided Detection (CAD)}
+To address these systemic limitations, the World Health Organization (WHO) updated its screening guidelines in 2021 \cite{WHO2021} to officially recommend Computer-Aided Detection (CAD) software as an alternative to human interpretation for TB screening and triage in individuals aged 15 years and older. In the guidelines, the WHO established a rigorous Target Product Profile (TPP) in order to ensure these automated tools are clinically effective: for a software to be considered a valid triage tool, it must achieve a minimum sensitivity of 90\% and a specificity of 70\%.
+
+Following this policy endorsement, the market for CAD solutions has expanded. Commercial algorithms such as \textbf{qXR} (Qure.ai) and \textbf{CAD4TB} (Delft Imaging) have emerged as industry leaders \cite{WHO2021}. Independent evaluations have demonstrated that these systems can match, and occasionally outperform, human readers, achieving Area Under the Receiver Operating Characteristic (AUC) values exceeding 0.90 in general screening populations \cite{Qin2021}.
+
+\subsection{Limitations of Deep Learning: Cost and Specificity}
+Despite these successes, the current generation of WHO-approved CAD systems faces significant barriers to widespread deployment in the high-burdened areas. These systems predominantly rely on Deep Learning (DL) architectures, specifically deep Convolutional Neural Networks (CNNs). While powerful, these models introduce two critical weaknesses.
+
+First, they impose heavy computational requirements. Deep neural networks often necessitate high-performance Graphics Processing Units (GPUs) or stable high-bandwidth internet connections to access cloud-based inference servers \cite{WHO_Hardware}. This creates a prohibitive infrastructure barrier for off-grid rural clinics or mobile screening units in developing nations, where internet is unreliable and hardware budgets are constrained.
+
+Second, and perhaps more clinically significant, is the challenge of specificity regarding "healed" disease. In high-burden regions, a large demographic possesses radiological scarring, fibrosis, or calcification from prior, cured TB infections. These radiological sequelae are classified as \textbf{Obsolete TB}. Independent validation studies have revealed that deep learning models frequently struggle to distinguish these old, inactive lesions from \textbf{Active TB}. For instance, a study in Zambia demonstrated that the specificity of leading commercial CAD systems dropped precipitously to 22.2\% using qXR and 24.0\% using CAD4TB in sub-populations with a history of prior TB \cite{Kagujje2022}. This "specificity trap" results in a high rate of false positives, forcing health systems to waste scarce molecular tests on patients who are not infectious.
+
+\subsection{Exploring Efficient Machine Learning Alternatives}
+Given the computational costs and specificity limitations of deep learning models, there is a compelling scientific motivation to explore "Classical" Machine Learning (ML) approaches. These models are generally computationally lightweight, transparent, and capable of running on commodity hardware.
+
+A notable recent advancement in this domain is the work of Phumkuea et al. (2023). Their study developed a Multilayer Hybrid Classification (MLHC) model, trained and validated on 4,200 chest X-rays and originally designed for detecting COVID-19 from chest X-rays. By employing computationally efficient techniques—specifically histogram analysis combined with L2-normalization for feature extraction, followed by classification using Support Vector Machines (SVM) and shallow Neural Networks—they achieved diagnostic precision and sensitivity of 98.1\% and 98.8\% \cite{Phumkuea2023}. Crucially, their training time was under 30 seconds, demonstrating that high diagnostic performance is attainable without massive computational resources if the feature engineering is robust.
+
+Although the Phumkuea model was validated on viral pneumonia, its methodology appears theoretically transferable to Tuberculosis detection due to the underlying radiological physics of the disease. Active pulmonary TB manifests through specific pathological changes that alter the distribution of pixel intensities in an image. Common manifestations include \textbf{consolidation} (where air in the alveoli is replaced by fluid/pus, creating radiopacity) and \textbf{cavitation} (the formation of gas-filled spaces within the lung parenchyma) \cite{Liu2020}. Since the histogram features used by Phumkuea et al. are statistical summaries of pixel intensity distributions (brightness vs. darkness), the model should hypothetically detect the global intensity shifts caused by these TB pathologies.
+
+
+\section{Objectives of the Study}
+
+The primary goal of this research was to develop and evaluate computationally efficient machine learning models for detecting tuberculosis and to investigate their potential, if any, to distinguish between active and obsolete disease states.
+
+The specific objectives were:
+
+\begin{enumerate}
+    \item \textbf{To create a machine learning model, inspired by the 2023 paper of Phumkuea et al., for detecting TB presence in chest X-ray images.}
+    This objective involved replicating the feature extraction pipeline (Histogram analysis and L2-normalization) and optimizing classical classifiers, including Random Forest, Support Vector Machines (SVM), and Multi-layer Perceptron (MLP). The study successfully identified a Random Forest configuration capable of effectively separating X-ray images with TB presence from healthy controls.
+    
+    \item \textbf{To test whether a machine learning model inspired by Phumkuea et al. can distinguish active from obsolete TB in chest X-ray images.}
+    This objective assessed whether the global pixel intensity statistics (histograms) used for general detection possess sufficient discriminative power to separate active infectious cases from inactive, healed sequelae.
+    
+    \item \textbf{To test whether an alternative model using lung symmetry measure, Histogram of Oriented Gradients (HOG), and Principal Component Analysis (PCA) can distinguish active from obsolete TB in chest X-ray images.}
+    This objective evaluated whether explicit texture-based features such as histogram of oriented gradient (HOG) and symmetry analysis could overcome the limitations of global histograms by detecting the "hard" edges of fibrosis versus the "soft" edges of active consolidation.
+\end{enumerate}
+
+
+
+\begin{figure}[htbp]
+    \centering
+    % --- LEFT: SMALLER (0.35 width) ---
+    \begin{subfigure}[b]{0.30\textwidth} 
+        \centering
+        \includegraphics[width=\linewidth]{intensity histogram features.png}
+        \caption{Baseline Pipeline}
+        \label{fig:pipeline_baseline}
+    \end{subfigure}
+    \hfill % Pushes them apart
+    % --- RIGHT: LARGER (0.60 width) ---
+    \begin{subfigure}[b]{0.50\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{hog and symmetry features.png}
+        \caption{Alternative Pipeline}
+        \label{fig:pipeline_alternative}
+    \end{subfigure}
+
+    \caption{Feature Extraction Strategies. (a) The preprocessing and feature extraction pipeline inspired by the Phumkuea study. (b) The alternative pipeline based on texture and symmetry feature extraction.}
+    \label{fig:methodology_comparison}
+\end{figure}
+
+
+
+
+\section{Methodology}
+
+\subsection{Dataset Acquisition and Preparation}
+The study utilized the \textbf{TBX11K} dataset which was acquired via the Dataset Ninja repository, a curated platform for machine learning datasets \cite{DatasetNinja}. The TBX11K dataset is uniquely suited for this study as it provides multiclass annotations including ``Healthy'', ``Sick Non-TB'', Active TB'', and ``Latent TB.'' Crucially, in the context of this dataset, the ``Latent'' class serves as a proxy for \textbf{Obsolete Tuberculosis}, representing patients with radiologically visible but clinically inactive sequelae such as fibrosis or calcification \cite{Liu2020}. The raw data was ingested and stratified into four primary categories for analysis:
+\begin{itemize}
+    \item \textbf{Healthy:} Radiographs exhibiting clear lung fields with no pathological opacities.
+    \item \textbf{Sick Non-TB:} Radiographs exhibiting non-tuberculosis pathological opacities.
+    \item \textbf{Active TB:} Radiographs displaying signs of active infection, such as consolidation, cavitation, or pleural effusion.
+    \item \textbf{Obsolete (Latent) TB:} Radiographs exhibiting stable, inactive lesions including scarring, fibrosis, or calcified granulomas.
+\end{itemize}
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{intensity histogram x-rays.png}
+    \caption{Sample preprocessing and feature extraction pipeline inspired by Phumkuea et al. Left: an image directly from TBX11K dataset. Center: the X-ray image after the preprocessing steps. Notably, the image was zoomed to the lungs and its contrast was enhanced. Right: conversion of the image into L-2 normalized intensity histogram.}
+    \label{fig:histogram_pipeline}
+\end{figure}
+
+
+\subsection{Layer 1: General Tuberculosis Detection}
+The model to be evaluated in this project is divided into Layer 1 and Layer 2. The primary objective of Layer 1 was to establish a baseline model capable of distinguishing lungs affected by TB (encompassing both active and obsolete states) from the rest. This layer adopted the feature extraction pipeline proposed by Phumkuea et al., which prioritizes global pixel intensity statistics over complex spatial feature learning.
+
+\subsubsection{Image Preprocessing and Feature Extraction}
+The preprocessing pipeline transformed raw radiographs into normalized feature vectors suitable for classical machine learning algorithms. The process consisted of the following sequential steps:
+
+\begin{enumerate}
+\item \textbf{Lung-focused Cropping:}\\
+In the Phumkuea study, cropping only removes the excess rectangular black parts on the top, bottom, and the sides of the chest X-ray. However, in TBX11K dataset, chest X-rays do not have such excess. For black background reduction, a different method was used in this project. This method first detected black portions above the shoulders and beside the torso. Then, it determined the extent of the horizontal and vertical cropping in order to minimize these black portions. It also cropped a portion of the shoulders and the neck, but it focused the image to lungs.
+
+\item \textbf{Geometric Standardization (Resizing):}\\
+All input images, regardless of their original aspect ratio or resolution, were resized to a fixed dimension of $512 \times 512$ pixels. 
+
+\item \textbf{Grayscale Conversion:}\\
+Then, all images were converted to grayscale. In medical radiography, diagnostic information is encoded primarily in the intensity of pixels (radiodensity) rather than color channels, yet in the TBX11K dataset, the intensity is still encoded in RGB format. This step reduces the input from a RGB tensor to a single-channel matrix.
+
+\item \textbf{Power Law (Gamma) Transformation:}\\
+A critical enhancement step involved the application of a Power Law transformation, often referred to as Gamma Correction. It enhanced the contrast of the image. This mathematical operation is defined by the equation:
+\begin{equation}
+    s = c r^\gamma
+\end{equation}
+where $s$ is the output pixel intensity, $r$ is the input intensity, $c$ is a scaling constant, and $\gamma$ is the gamma value. For this project, a $\gamma < 1$ was employed. This transformation maps a narrow range of dark input values into a wider range of output values, effectively ``stretching'' the contrast of the darker regions of the image. Since pulmonary pathologies (like infiltrates) often present as subtle increases in density within the air-filled (dark) lung parenchyma, this step enhances the visibility of these features against the background \cite{Phumkuea2023}. The expected output is a radiograph with significantly improved contrast in the lung fields, revealing subtle opacities that might otherwise be obscured by underexposure.
+
+\item \textbf{Gaussian Filtering:}\\
+Following contrast enhancement, a Gaussian Filter was applied to suppress high-frequency noise. X-ray images frequently suffer from Poisson noise (quantum mottle) due to the discrete nature of photon detection. The Gaussian filter acts as a low-pass filter, smoothing out these grain-like artifacts while preserving the macroscopic structures of the lung.
+
+\item \textbf{Histogram Extraction and L2-Normalization:}\\
+The final feature extraction step involved computing the image histogram. A histogram is a statistical representation of the distribution of pixel intensities, counting the frequency of each gray level (0--255) in the image. In the context of TB, a healthy lung (mostly air) will have a histogram skewed towards dark values, whereas a diseased lung (with fluid or fibrosis) will exhibit a shift towards lighter intensity values.
+
+To ensure that the model remained robust to variations in overall X-ray exposure (brightness), the histograms were subjected to \textbf{L2-Normalization}. This process scales the feature vector such that the sum of the squared elements equals one, projecting all histograms onto a unit hypersphere. The final output for each image was a normalized vector of length 256.
+\end{enumerate}
+
+\subsubsection{Experimental Classification Framework}
+The normalized histogram features served as the input for three distinct classical machine learning classifiers: Support Vector Machine (SVM), Random Forest (RF), and Multi-layer Perceptron (MLP). The experimental protocol was rigorous and consistent across all models:
+\begin{enumerate}
+    \item \textbf{Hyperparameter Optimization:} Each model underwent a Grid Search strategy to identify optimal hyperparameters. For SVM, kernels (RBF, linear) and regularization parameters ($C$) were tuned. For Random Forest, the number of estimators and maximum depth were varied. For MLP, hidden layer sizes and activation functions were tested.
+    \item \textbf{Cross-Validation:} Each ML algorithm with a given hyperparameter combination was trained and evaluated through the same \textbf{5-fold Cross-Validation}. In 5-fold cross-validation, the dataset was partitioned into five subsets; the model was trained on four and tested on the remaining one, rotating until all subsets had served as the test set.
+        \item \textbf{Application of SMOTE:} For each cross-validation fold, the dataset was highly imbalanced due to low samples for active and obsolete TB. In response, synthetic minority over-sampling technique (SMOTE) was applied to the training set so that in training, the model treated healthy, sick non-TB, active TB, and obsolete TB samples equally. The validation set remained imbalanced.
+        \item \textbf{Binary Labeling:} To focus training and prediction on detecting TB presence, both training and validation sets were relabeled such that the label of healthy and sick non-TB samples was 0 while the label for active and obsolete TB samples was 1.
+    \item \textbf{Performance Evaluation:} The efficacy of each model was quantified using \textbf{Specificity at a fixed 90\% Sensitivity} and the \textbf{Area Under the Receiver Operating Characteristic Curve (ROC AUC)}. The first metric was based on WHO's standard of 90\% sensitivity and 70\% specificity: if the value at such metric was more than 0.7, it qualified on such WHO criterion for TB screening. Specificity was the basis of the best model.
+\end{enumerate}
+
+\subsection{Layer 2: Differentiation of Active and Obsolete Tuberculosis}
+Layer 2 addressed the study's central challenge: distinguishing between \textit{Active} infectious TB and \textit{Obsolete} healed sequelae. This binary classification task is notoriously difficult due to the visual similarity between fibrosis (obsolete) and infiltration (active). To investigate this, the dataset was filtered to include only ``Active'' and ``Obsolete'' cases, excluding healthy controls. Two distinct feature extraction strategies were evaluated.
+
+\subsubsection{Strategy A: Histogram-Based Features (Phumkuea Baseline)}
+The first strategy reused the preprocessing and feature extraction pipeline from Layer 1. The hypothesis was to test if the global distribution of pixel intensities alone—specifically the ``whiteness'' of the pathology—was sufficient to differentiate the dense, calcium-rich lesions of obsolete TB from the softer, fluid-filled lesions of active disease.
+
+\subsubsection{Strategy B: Radiomic and Geometric Features (Alternative Model)}
+The second strategy employed an alternative ``hand-crafted'' radiomic pipeline designed to capture spatial structure and edge characteristics, which histograms ignore. This pipeline adopted the same lung-focused cropping, resizing, grayscaling, contrast enhancement through Gamma transformation, and Gaussian filtering. Additionally, it introduced three specific techniques:
+
+\begin{enumerate}
+\item \textbf{Histogram of Oriented Gradients (HOG):}\\
+HOG is a feature descriptor used to detect objects by counting the occurrences of gradient orientation in localized portions of an image. Unlike simple pixel intensity, HOG captures the \textit{shape} and \textit{edge profile} of structures. The image is divided into small cells (e.g., $8\times8$ pixels). For each pixel, the gradient (magnitude and direction of change) is calculated. These are aggregated into a histogram of orientations for that cell. Active TB lesions (consolidations) typically present with hazy, indistinct margins (``soft'' gradients). In contrast, obsolete TB lesions (fibrosis, calcification) present with sharp, distinct boundaries ``hard'' gradients. HOG theoretically allows the classifier to distinguish these based on the ``sharpness'' of the lesion edges.
+
+\item \textbf{Lung Symmetry Measurement:}\\
+Pulmonary tuberculosis often manifests asymmetrically, particularly in post-primary reactivation where apical cavitation is frequently unilateral. To quantify this, the pipeline calculated a symmetry score. The image was split vertically into left and right hemithoraces. The right lung image was flipped horizontally, and a structural similarity metric (such as Mean Squared Error or Structural Similarity Index) was computed between the left lung and the mirrored right lung. A high difference score indicates significant asymmetry, which was a strong marker for active disease, whereas generalized, symmetric changes might indicate other conditions or systemic artifacts. 
+
+\item \textbf{Dimensionality Reduction (PCA):}\\
+The combination of HOG features (which can generate thousands of dimensions) and symmetry scores resulted in a high-dimensional feature vector that risked the ``curse of dimensionality.'' To mitigate this, \textbf{Principal Component Analysis (PCA)} was applied. This step compressed the feature space, retaining only the components that explained the majority of the variance (e.g., 95\%). In this project, through PCA, the 5,402 features produced by the previous techniques were reduced to around 408.
+\end{enumerate}
+
+\subsubsection{Comparative Modeling Protocol}
+The grid search for Layer 2 mirrored Layer 1 methodology except with the following changes:
+\begin{enumerate}
+    \item \textbf{Dataset Filtering:} The dataset was strictly filtered to exclude ``Healthy'' images, creating a binary problem set of ``Active'' (Positive Class) vs. ``Obsolete'' (Negative Class).
+    \item \textbf{Model Training:} Both feature sets (Strategy A and Strategy B) were fed into the three classifiers (SVM, RF, MLP).
+    \item \textbf{Evaluation:} The models were evaluated using 5-fold cross-validation. ROC-AUC and specificity at 90\% sensivity were the metrics used, the latter being the basis of the best model.
+\end{enumerate}
+
+
+
+\section{Experimental Results and Discussion}
+
+\subsection{Layer 1: General Tuberculosis Detection}
+The first objective of the study was to validate a machine learning model inspired by Phumkuea et al., utilizing global pixel intensity histograms to distinguish between healthy lungs and those exhibiting any form of tuberculosis pathology (Active or Obsolete). Three classical machine learning algorithms—Random Forest (RF), Support Vector Machine (SVM), and Multi-layer Perceptron (MLP)—were evaluated across a grid of hyperparameters.
+
+\subsubsection{Model Performance and Comparison}
+The results for Phase 1 unequivocally demonstrated that global pixel intensity distribution is a highly effective biomarker for detecting the presence of pulmonary abnormalities. All three classifiers achieved their best ROC AUC scores well above 0.95, indicating excellent separability between TB-affected classes and the rest.
+
+\paragraph{Random Forest (RF):}
+The Random Forest classifier proved to be an exceptionally robust model for this task. Through hyperparameter tuning, the optimal configuration was identified as utilizing \texttt{n\_estimators=200}, \texttt{min\_samples\_leaf=2}, and a \texttt{max\_depth=20}, using \texttt{entropy} as the splitting criterion. This configuration yielded an impressive average \textbf{ROC AUC of 0.9808 (std=0.0053)}.
+More importantly, the Random Forest excelled in the critical triage metric. At a fixed sensitivity of 90\%, the model achieved a \textbf{Specificity of 95.80\% (std=1.41\%)}. This implies that in a hypothetical screening of 1,000 subjects where 100 have TB, the model would correctly identify 90 of the sick patients while falsely flagging only about 38 of the 900 healthy patients. This low false-positive rate renders the model highly suitable for mass screening, as it minimizes the burden on downstream confirmatory testing.
+
+
+\begin{table}[htbp]
+    \centering
+    \caption{Performance comparison of best model configurations across different layers and feature sets.}
+    \label{tab:model_performance}
+    \resizebox{\textwidth}{!}{% Resize to fit page width if necessary
+    \begin{tabular}{llccccc}
+        \toprule
+        \textbf{Layer / Features} & \textbf{Classification Task} & \textbf{Model} & \textbf{\shortstack{Avg ROC AUC\\(std)}} & \textbf{\shortstack{Avg Spec@90\\(std)}} & \textbf{\shortstack{Train Time\\(s)}} & \textbf{\shortstack{Pred Time\\(s)}} \\
+        \midrule
+        
+        % --- Layer 1 (Histogram) ---
+        \multirow{3}{*}{\shortstack[l]{Layer 1\\(Intensity Histogram)}} & 
+        \multirow{3}{*}{\shortstack[l]{Active \& Obsolete TB (1)\\vs.\\Healthy \& Sick Non-TB (0)}} 
+          & SVM & 0.9642 (0.0068) & 0.9350 (0.0208) & 3.69 & 0.48 \\
+        & & RF  & 0.9808 (0.0053) & 0.9580 (0.0141) & 5.15 & 0.04 \\
+        & & MLP & 0.9643 (0.0063) & 0.9363 (0.0330) & 11.67 & 0.01 \\
+        \midrule
+        
+        % --- Layer 2 (Histogram) ---
+        \multirow{3}{*}{\shortstack[l]{Layer 2\\(Intensity Histogram)}} & 
+        \multirow{3}{*}{\shortstack[l]{Active TB (1)\\vs.\\Obsolete TB (0)}} 
+          & SVM & 0.5442 (0.0375) & 0.1439 (0.0598) & 0.06 & 0.01 \\
+        & & RF  & 0.5093 (0.0666) & 0.1299 (0.0383) & 0.37 & 0.03 \\
+        & & MLP & 0.5667 (0.0093) & 0.1799 (0.0554) & 3.46 & 0.00 \\
+        \midrule
+        
+        % --- Layer 2 (Texture/Symmetry) ---
+        \multirow{3}{*}{\shortstack[l]{Layer 2\\(Texture \& Symmetry)}} & 
+        \multirow{3}{*}{\shortstack[l]{Active TB (1)\\vs.\\Obsolete TB (0)}} 
+          & SVM & 0.6116 (0.0397) & 0.1868 (0.0564) & 0.76 & 0.03 \\
+        & & RF  & 0.5315 (0.0326) & 0.1442 (0.0335) & 1.00 & 0.03 \\
+        & & MLP & 0.5969 (0.0274) & 0.2524 (0.0540) & 0.97 & 0.00 \\
+        \bottomrule
+    \end{tabular}
+    }
+\end{table}
+
+
+
+\paragraph{Multi-layer Perceptron (MLP):}
+The MLP, configured with three hidden layers \texttt{(256, 128, 64)} and an alpha of \texttt{0.0001}, achieved the second-highest overall \textbf{ROC AUC of 0.9643 (std=0.0063)}. Its Specificity at 90\% Sensitivity was also next to superior, reaching \textbf{93.63\% (std=3.30\%)}.
+However, typically, neural networks like the MLP require significantly more computational resources for training (averaging 11.7 seconds compared to the Random Forest's 5.2 seconds). Despite this, the prediction time remained fast, making it a viable alternative for deployment.
+
+\paragraph{Support Vector Machine (SVM):}
+The SVM with an \textbf{RBF kernel} ($C=10$) performed admirably but slightly trailed the ensemble and neural approaches, yielding an \textbf{ROC AUC of 0.9642 (std=0.0068)} and a \textbf{specificity at 90\% sensitivity of 93.50\% (std=2.08\%)}. While clearly effective, the SVM's reliance on boundary maximization appeared slightly less capable of capturing the nuanced variations in lung density distributions compared to the non-linear decision surfaces of the MLP and RF.
+
+\subsubsection{Computational Efficiency and Clinical Feasibility}
+A key requirement for deploying AI in resource-constrained settings is computational efficiency. The experimental logs confirm that the histogram-based feature extraction is computationally negligible. Training times for the best models (e.i. based on random forest) ranged from 3 to 5 seconds on the full dataset, while prediction times were consistently under 60 milliseconds per batch. This validates the ``lightweight'' nature of the Phumkuea-inspired approach; such a system could easily run on low-cost hardware in rural clinics without requiring expensive GPUs.
+
+\subsection{Layer 2: Active vs. Obsolete TB using Intensity Histogram Features}
+The second objective was to determine if the same intensity histogram-based pipeline could resolve the central clinical challenge: distinguishing \textit{Active}, infectious tuberculosis from \textit{Obsolete}, healed sequelae. This binary classification task is notoriously difficult due to the visual similarities between fibrosis (scarring) and active infiltration.
+
+\subsubsection{The Collapse of Discriminative Power}
+Contrary to the successes observed in Layer 1, the performance of all models collapsed precipitously when tasked with differentiating disease activity using only pixel intensity histograms.
+
+\paragraph{Random Forest Performance:}
+The Random Forest model, which dominated the general detection task, failed completely in this phase. The best configuration based on specificity at 90\% sensitivity only achieved \textbf{ROC AUC plummeted to 0.5093 (std=0.0667)}, which is statistically equivalent to random guessing. At the required 90\% Sensitivity level, the specificity was a negligible \textbf{12.99\% (std=3.83\%)}. This means that to catch 90\% of the active cases, the Random Forest effectively classified \textit{everyone} as active, rendering it useless as a triage filter.
+
+\paragraph{SVM and MLP Performance:}
+The SVM (RBF Kernel) and MLP fared marginally better but remained clinically unviable. The best SVM configuration achieved an \textbf{ROC AUC of 0.5442}, while the best MLP model obtained \textbf{AUC of 0.5667} on the specific active/obsolete subset.
+The Specificity at 90\% Sensitivity for the SVM and MLP was recorded at \textbf{14.39\%} and \textbf{17.99\%}, respectively. In practical terms, this means that around 82-86\% of patients with healed, non-infectious scars would be incorrectly flagged as having active TB.
+
+\subsubsection{Analysis of Failure}
+The failure of Layer 2 with intensity histogram features confirms a critical limitation of the Phumkuea-inspired methodology: \textbf{global intensity statistics are blind to texture and shape.}
+In Layer 1 (TB-affected vs non TB-affected), the presence of pathology introduces ``whiteness'' (opacity) into the lung fields, shifting the histogram significantly compared to a healthy, black air-filled lung. However, in Phase 2, both Active and Obsolete classes present with opacities. A calcified scar (Obsolete) and a consolidation (Active) both manifest as high-intensity pixels. The histogram captures the \textit{amount} of whiteness but ignores its \textit{arrangement}. It cannot distinguish between the sharp, defined edges of a scar and the fluffy, distinct borders of an active infiltrate. Consequently, the models could not find a separating hyperplane or decision boundary based on intensity alone.
+
+\subsection{Layer 2: Active vs. Obsolete TB using Texture and Symmetry Features}
+The final objective investigated whether an alternative, more sophisticated feature set—comprising Histogram of Oriented Gradients (HOG) and Lung Symmetry scores processed via Principal Component Analysis (PCA)—could recover the lost performance in the Active vs. Obsolete TB differentiation task.
+
+\subsubsection{Comparative Performance of the Alternative Model}
+The introduction of texture and symmetry features yielded a modest improvement over the histogram baseline. The feature extraction pipeline generated 5,402 initial features, which were reduced to approximately 408 components to maintain 95\% explained variance. Despite this rich feature set, the models struggled to achieve clinical viability.
+
+\paragraph{Multi-layer Perceptron (MLP):}
+The MLP model demonstrated the highest potential specificity in this task. The best configuration (\textbf{2 hidden layers: 100, 50}) achieved an \textbf{ROC AUC of 0.5969} and managed a \textbf{Specificity of 25.24\%} at the 90\% sensitivity threshold.
+While an AUC of $\sim$0.60 is conventionally considered poor, the increase in specificity from $\sim$10\% (using intensity histogram) to $\sim$25\% (using texture and symmetry features) indicates that the HOG features successfully captured \textit{some} structural information that intensity histogram missed—likely the edge gradients defining lesion boundaries.
+
+\paragraph{Support Vector Machine (Linear and RBF):} 
+The SVM classifiers responded best to the high-dimensional HOG features. The \textbf{RBF SVM ($C=10$)} achieved the highest average specificity at 90\% sensitivity of  \textbf{18.68\%}. This was an improvement from the 14.39\% best SVM performance using intensity histogram features. Moreover, the best SVM model reached \textbf{ROC AUC of 0.6116}, which was higher than the previous performance of 0.5442. Despite the improvements, though, the model was still far from the 70\% specificity requirement of WHO.
+
+\paragraph{Random Forest Struggles:}
+Interestingly, the Random Forest continued to struggle even with HOG features, yielding the best AUC of 0.5315 and Specificity of \textbf{14.42\%}. This suggests that the high dimensionality of the PCA-reduced HOG vectors may have led to the ``curse of dimensionality'' in random forest, dispersing the signal too thinly for the tree-based splits to capture effectively.
+
+
+\subsection{Overall Synthesis and Clinical Implications}
+The experimental results paint a clear picture of the capabilities and limitations of classical machine learning in tuberculosis triage.
+
+\begin{enumerate}
+    \item \textbf{Success in General Screening:} For the broad task of flagging TB-related abnormality (Objective 1), the proposed system is highly effective. With an AUC of \textbf{0.98} (Random Forest) and specificity over 95\%, the model is an excellent initial filter for the general populations.
+
+    \item \textbf{Active vs Obsolete TB:} The study conclusively proves that distinguishing Active from Obsolete TB (Objectives 2 and 3) is difficult for the tested ML algorithms given the feature extraction techniques. While detecting an anomaly is easy (based on intensity), diagnosing its activity requires recognizing subtle textural patterns (e.g., haziness vs. sharpness) that are easily confounded by fibrosis.
+
+    \item \textbf{Textures vs. Histograms:} The comparison between the two preprocessing techniques for Layer 2 reveals that while texture and symmetry features offer improvement in ROC AUC and specificity, the overall performance remains insufficient for autonomous diagnosis. A specificity of 25\% implies that 75\% of patients with old scars would still trigger false alarms, leading to unnecessary GeneXpert testing.
+\end{enumerate}
+
+
+
+\section{Conclusion}
+
+This study investigated a hierarchical machine learning framework for tuberculosis triage, specifically addressing the critical clinical challenge of distinguishing active infection from latent or obsolete disease in high-burden settings. By decoupling the diagnostic process into two distinct layers, we evaluated the efficacy of classical feature engineering against the complex radiological presentations of tuberculosis.
+
+Our findings lead to the following conclusions. One is classical machine learning is highly effective for general TB screening. In Layer 1, simple global intensity histograms combined with a Random Forest classifier achieved near-clinical perfection with impressive AUC, specificity, and sensitivity values. This validates that the presence of lung pathology---whether active TB, obsolete scarring, or other anomalies---significantly alters the pixel intensity distribution of a chest X-ray in a manner that is computationally inexpensive to detect. This model serves as an excellent, lightweight "gatekeeper" for mass screening in resource-limited environments.
+
+The other is the "specificity trap" inherent in ML algorithms when applied to TB activity classification. In Layer 2, distinguishing Active TB from Obsolete TB proved to be a significantly harder task. The baseline histogram approach failed completely, yielding performance close to random guessing. While the introduction of sophisticated texture (HOG) and symmetry features in our alternative pipeline improved the AUC and specificity, the models remained clinically non-viable for autonomous diagnosis. The high false-positive rate indicates that "hand-crafted" features struggle to capture the subtle semantic differences between the haziness of active infiltration and the sharp edges of fibrotic scarring.
+
+
+
+
+\begin{thebibliography}{99}
+
+\bibitem{WHO2020}
+World Health Organization. (2020). \textit{Global Tuberculosis Report 2020}. Geneva: World Health Organization.
+
+\bibitem{Pande2015}
+Pande, T., Pai, M., Khan, F. A., \& Denkinger, C. M. (2015). Use of chest radiography in the 22 highest tuberculosis burden countries. \textit{European Respiratory Journal}, 46(6), 1816-1819.
+
+\bibitem{WHO2021}
+World Health Organization. (2021). \textit{Screening and Triage for TB using Computer-Aided Detection (CAD) Technology and Ultra-Portable X-Ray Systems: A Practical Guide}. Geneva: WHO.
+
+\bibitem{Qin2021}
+Qin, Z. Z., Ahmed, S., Sarker, M. S., et al. (2021). Tuberculosis detection from chest x-rays for triaging in a high tuberculosis-burden setting: an evaluation of five artificial intelligence algorithms. \textit{The Lancet Digital Health}, 3(9), e543-e554.
+
+\bibitem{WHO_Hardware}
+World Health Organization. (2021). \textit{Module 2: Screening - WHO Operational Handbook on Tuberculosis: Systematic Screening for Tuberculosis Disease}. Geneva: WHO. 
+
+\bibitem{Kagujje2022}
+Kagujje, M., Kerkhoff, A. D., Nteeni, M., Dunn, I., Mateyo, K., \& Muyoyeta, M. (2023). The Performance of Computer-Aided Detection Digital Chest X-ray Reading Technologies for Triage of Active Tuberculosis Among Persons With a History of Previous Tuberculosis. \textit{Clinical Infectious Diseases}, 76(3), e894–e901.
+
+\bibitem{Phumkuea2023}
+Phumkuea, T., Wongsirichot, T., Damkliang, K., \& Navasakulpong, A. (2023). Classifying COVID-19 Patients From Chest X-ray Images Using Hybrid Machine Learning Techniques: Development and Evaluation. \textit{JMIR Formative Research}, 7:e42324.
+
+\bibitem{DatasetNinja} Dataset Ninja. (n.d.). TBX11K Dataset. Retrieved from Dataset Ninja Repository.
+
+\bibitem{Liu2020} Liu, Y., Wu, Y., Ban, Y., Wang, H., \& Cheng, M. (2020). Rethinking Computer-Aided Tuberculosis Diagnosis. \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition} (pp. 2646-2655).
+
+
+
+\end{thebibliography}
+
+\end{document}
